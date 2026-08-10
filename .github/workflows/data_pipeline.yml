@@ -1,0 +1,23 @@
+name: AWS Data Pipeline CI
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Run Syntax Checks
+      run: |
+        pip install apache-airflow pandas boto3 pyarrow
+        python -m compileall dags/
+
