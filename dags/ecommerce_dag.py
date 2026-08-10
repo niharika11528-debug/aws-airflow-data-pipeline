@@ -5,6 +5,8 @@ import pandas as pd
 import boto3
 from airflow import DAG
 from airflow.operators.python import PythonOperator
+# Import our new transformation module directly
+from src.transform.transform_data import clean_and_transform
 
 BUCKET_NAME = 'my-de-portfolio-raw-zone-unique'
 AWS_REGION = 'us-east-1'
@@ -19,10 +21,10 @@ def extract_api_to_s3(**context):
     file_key = f"raw/products/year={execution_date[:4]}/month={execution_date[5:7]}/products_{execution_date}.parquet"
     local_path = f"/tmp/products_{execution_date}.parquet"
     
+    # Save a copy locally so our next task can pick it up and transform it
     df.to_parquet(local_path, index=False)
     s3_client = boto3.client('s3', region_name=AWS_REGION)
     s3_client.upload_file(local_path, BUCKET_NAME, file_key)
-    os.remove(local_path)
 
 default_args = {
     'owner': 'airflow',
@@ -32,5 +34,17 @@ default_args = {
 }
 
 with DAG('ecommerce_aws_pipeline', default_args=default_args, schedule_interval='@daily', catchup=False) as dag:
-    ingest_task = PythonOperator(task_id='extract_api_to_s3', python_callable=extract_api_to_s3)
+    
+    ingest_task = PythonOperator(
+        task_id='extract_api_to_s3', 
+        python_callable=extract_api_to_s3
+    )
+    
+    transform_task = PythonOperator(
+        task_id='transform_staging_data',
+        python_callable=clean_and_transform
+    )
+
+    # Orchestration mapping: Extract data first, THEN run the transform task
+    ingest_task >> transform_task
 
