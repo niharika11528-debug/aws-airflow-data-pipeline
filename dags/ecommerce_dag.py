@@ -5,8 +5,10 @@ import pandas as pd
 import boto3
 from airflow import DAG
 from airflow.operators.python import PythonOperator
-# Import our new transformation module directly
+
+# Import our custom transform and load modules matching your file capitalization
 from src.transform.transform_data import clean_and_transform
+from src.transform.Load_to_db import load_parquet_to_sql
 
 BUCKET_NAME = 'my-de-portfolio-raw-zone-unique'
 AWS_REGION = 'us-east-1'
@@ -21,7 +23,6 @@ def extract_api_to_s3(**context):
     file_key = f"raw/products/year={execution_date[:4]}/month={execution_date[5:7]}/products_{execution_date}.parquet"
     local_path = f"/tmp/products_{execution_date}.parquet"
     
-    # Save a copy locally so our next task can pick it up and transform it
     df.to_parquet(local_path, index=False)
     s3_client = boto3.client('s3', region_name=AWS_REGION)
     s3_client.upload_file(local_path, BUCKET_NAME, file_key)
@@ -45,6 +46,11 @@ with DAG('ecommerce_aws_pipeline', default_args=default_args, schedule_interval=
         python_callable=clean_and_transform
     )
 
-    # Orchestration mapping: Extract data first, THEN run the transform task
-    ingest_task >> transform_task
+    load_db_task = PythonOperator(
+        task_id='load_to_relational_db',
+        python_callable=load_parquet_to_sql
+    )
+
+    # 3-task dependency mapping chain (Extract >> Transform >> Load)
+    ingest_task >> transform_task >> load_db_task
 
